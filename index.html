@@ -1,0 +1,1019 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Détectives d'indices (Inférer)</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- FontAwesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Babel (STRICT CONSTRAINT) -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script>
+      Babel.registerPreset('react-classic', {
+        presets: [
+          [Babel.availablePresets['react'], { runtime: 'classic' }]
+        ]
+      });
+    </script>
+
+    <!-- Configuration Tailwind & Styles globaux -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Nunito', 'sans-serif'],
+                    },
+                    colors: {
+                        primary: '#3B82F6', // Blue 500
+                        secondary: '#F59E0B', // Amber 500
+                        accent: '#10B981', // Emerald 500
+                        background: '#F0F9FF', // Sky 50
+                        surface: '#FFFFFF',
+                        text: '#1E293B', // Slate 800
+                    },
+                    boxShadow: {
+                        'tni': '0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Nunito', sans-serif;
+            background-color: #F0F9FF;
+            color: #1E293B;
+            /* Empêcher le rebond sur iOS/Mac */
+            overscroll-behavior-y: none; 
+        }
+        
+        /* Animations personnalisées */
+        @keyframes pop {
+            0% { transform: scale(0.95); opacity: 0; }
+            40% { transform: scale(1.02); opacity: 1; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop {
+            animation: pop 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-5px); }
+            75% { transform: translateX(5px); }
+        }
+        .animate-shake {
+            animation: shake 0.4s ease-in-out;
+        }
+
+        /* Personnalisation de la barre de défilement pour un look plus propre */
+        ::-webkit-scrollbar {
+            width: 12px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #E0F2FE; 
+            border-radius: 8px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #93C5FD; 
+            border-radius: 8px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #60A5FA; 
+        }
+
+        /* Styles pour les sélecteurs custom pour le TNI */
+        select {
+            -webkit-appearance: none;
+            -moz-appearance: none;
+            appearance: none;
+            background-image: url("data:image/svg+xml;utf8,<svg fill='black' height='24' viewBox='0 0 24 24' width='24' xmlns='http://www.w3.org/2000/svg'><path d='M7 10l5 5 5-5z'/><path d='M0 0h24v24H0z' fill='none'/></svg>");
+            background-repeat: no-repeat;
+            background-position-x: 98%;
+            background-position-y: 50%;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+    <div id="root" class="flex-1 flex flex-col min-h-full"></div>
+
+    <script type="text/babel" data-type="module" data-presets="react-classic">
+        const { useState, useEffect, useRef } = React;
+
+        
+        // Bouton standard optimisé pour le tactile/TNI
+        const Button = ({ children, onClick, variant = 'primary', className = '', disabled = false, icon = null }) => {
+            const baseStyle = "px-6 py-4 rounded-2xl font-bold text-xl md:text-2xl transition-all duration-200 transform active:scale-95 shadow-md flex items-center justify-center gap-3";
+            const variants = {
+                primary: "bg-blue-500 hover:bg-blue-600 text-white border-b-4 border-blue-700",
+                secondary: "bg-amber-400 hover:bg-amber-500 text-slate-800 border-b-4 border-amber-600",
+                success: "bg-emerald-500 hover:bg-emerald-600 text-white border-b-4 border-emerald-700",
+                outline: "bg-white hover:bg-slate-50 text-slate-700 border-2 border-slate-300 shadow-sm",
+                disabled: "bg-slate-300 text-slate-500 cursor-not-allowed opacity-70"
+            };
+
+            const appliedVariant = disabled ? variants.disabled : variants[variant];
+
+            return (
+                <button 
+                    onClick={disabled ? null : onClick} 
+                    className={`${baseStyle} ${appliedVariant} ${className}`}
+                    disabled={disabled}
+                >
+                    {icon && <i className={`fas ${icon}`}></i>}
+                    {children}
+                </button>
+            );
+        };
+
+        // Carte conteneur
+        const Card = ({ children, className = '' }) => (
+            <div className={`bg-white rounded-3xl p-6 md:p-8 shadow-tni ${className}`}>
+                {children}
+            </div>
+        );
+
+        // Badge pour les indices
+        const ClueBadge = ({ children, icon = "fa-search" }) => (
+            <span className="inline-flex items-center gap-2 bg-amber-100 text-amber-800 border-2 border-amber-300 px-4 py-2 rounded-xl font-bold text-xl m-1">
+                <i className={`fas ${icon} text-amber-600`}></i>
+                {children}
+            </span>
+        );
+
+        
+        const gamesTab1 = [
+            {
+                type: "Émotion",
+                icon: "fa-face-smile-beam",
+                text: "Louis regarde sa montre toutes les trente secondes et se ronge les ongles.",
+                clues: ["regarde sa montre", "se ronge les ongles"],
+                options: [
+                    { text: "Louis a très faim.", correct: false, feedback: "Regarder sa montre ne donne pas faim !" },
+                    { text: "Louis est inquiet ou pressé.", correct: true, feedback: "Exact ! Ces gestes montrent l'impatience ou le stress." },
+                    { text: "Louis est fatigué.", correct: false, feedback: "Quand on est fatigué, on baille ou on s'endort." }
+                ]
+            },
+            {
+                type: "Météo / Lieu",
+                icon: "fa-cloud-showers-heavy",
+                text: "Léa arrive dans la classe avec les cheveux complètement mouillés et son manteau qui dégouline.",
+                clues: ["cheveux mouillés", "manteau qui dégouline"],
+                options: [
+                    { text: "Elle a pris sa douche ce matin.", correct: false, feedback: "On ne garde pas son manteau sous la douche !" },
+                    { text: "Elle a oublié son parapluie et il pleut.", correct: true, feedback: "Bravo ! L'eau sur le manteau indique qu'il pleut dehors." },
+                    { text: "Elle revient de la piscine.", correct: false, feedback: "Possible, mais arriver 'dans la classe' avec un manteau trempé indique plutôt la météo extérieure." }
+                ]
+            },
+            {
+                type: "Prédiction",
+                icon: "fa-bolt",
+                text: "De gros nuages noirs et épais arrivent très vite. Le vent se met à souffler extrêmement fort.",
+                clues: ["nuages noirs", "vent très fort"],
+                options: [
+                    { text: "La nuit tombe.", correct: false, feedback: "La nuit ne vient pas avec un vent extrême d'un coup." },
+                    { text: "Une tempête approche.", correct: true, feedback: "C'est ça ! Ces indices annoncent du mauvais temps." },
+                    { text: "Le soleil va briller.", correct: false, feedback: "Les nuages noirs cachent le soleil, ils ne l'annoncent pas." }
+                ]
+            }
+        ];
+
+        const Tab1Content = () => {
+            const [currentGame, setCurrentGame] = useState(0);
+            const [selectedAnswer, setSelectedAnswer] = useState(null);
+            const [showFeedback, setShowFeedback] = useState(false);
+
+            const game = gamesTab1[currentGame];
+
+            const handleAnswer = (index) => {
+                if (showFeedback) return; // Empêcher de changer de réponse
+                setSelectedAnswer(index);
+                setShowFeedback(true);
+            };
+
+            const handleNext = () => {
+                // Réinitialisation stricte des états
+                setSelectedAnswer(null);
+                setShowFeedback(false);
+                
+                if (currentGame < gamesTab1.length - 1) {
+                    setCurrentGame(prev => prev + 1);
+                } else {
+                    // Fin des jeux, on boucle pour la démo
+                    setCurrentGame(0);
+                }
+            };
+
+            return (
+                <div className="flex flex-col gap-8 animate-pop">
+                    {/* Explication Théorique */}
+                    <Card className="bg-gradient-to-br from-blue-50 to-indigo-50 border-l-8 border-blue-500">
+                        <div className="flex flex-col md:flex-row items-center gap-8">
+                            <div className="flex-1">
+                                <h2 className="text-3xl font-extrabold text-blue-900 mb-4">
+                                    <i className="fas fa-search-location mr-3 text-blue-600"></i>
+                                    Découvrir ce qui est caché
+                                </h2>
+                                <p className="text-2xl leading-relaxed text-slate-700 mb-4">
+                                    L'auteur d'une histoire ne dit pas toujours tout. Parfois, il cache des informations ! 
+                                </p>
+                                <p className="text-2xl leading-relaxed text-slate-700 bg-white p-4 rounded-xl shadow-sm border border-blue-100">
+                                    <strong className="text-blue-700">Inférer</strong>, c'est utiliser les <strong className="text-amber-500">indices</strong> du texte (ce qui est écrit) pour deviner ce que l'auteur ne dit pas (ce qui est caché). C'est comme être un détective !
+                                </p>
+                            </div>
+                            
+                            {/* Illustration Iceberg SVG Professionnelle */}
+                            <div className="w-full md:w-1/2 flex flex-col items-center justify-center p-4">
+                                <div className="text-center mb-4 font-bold text-2xl text-slate-700">L'iceberg de la lecture</div>
+                                <svg viewBox="0 0 400 450" className="w-full max-w-sm h-auto drop-shadow-2xl rounded-2xl">
+                                    <defs>
+                                        <linearGradient id="sky" x1="0%" y1="0%" x2="0%" y2="100%">
+                                            <stop offset="0%" stopColor="#e0f2fe" />
+                                            <stop offset="100%" stopColor="#bae6fd" />
+                                        </linearGradient>
+                                        <linearGradient id="water" x1="0%" y1="0%" x2="0%" y2="100%">
+                                            <stop offset="0%" stopColor="#0ea5e9" />
+                                            <stop offset="100%" stopColor="#0369a1" />
+                                        </linearGradient>
+                                        <linearGradient id="ice-top" x1="0%" y1="0%" x2="100%" y2="100%">
+                                            <stop offset="0%" stopColor="#ffffff" />
+                                            <stop offset="100%" stopColor="#f0f9ff" />
+                                        </linearGradient>
+                                        <linearGradient id="ice-bottom" x1="0%" y1="0%" x2="0%" y2="100%">
+                                            <stop offset="0%" stopColor="#7dd3fc" stopOpacity="0.85"/>
+                                            <stop offset="100%" stopColor="#0284c7" stopOpacity="0.4"/>
+                                        </linearGradient>
+                                        <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+                                            <feGaussianBlur stdDeviation="5" result="blur" />
+                                            <feComposite in="SourceGraphic" in2="blur" operator="over" />
+                                        </filter>
+                                    </defs>
+                                    
+                                    {/* Arrière-plans */}
+                                    <rect x="0" y="0" width="400" height="200" fill="url(#sky)" />
+                                    <rect x="0" y="200" width="400" height="250" fill="url(#water)" />
+
+                                    {/* Ligne d'eau et vagues */}
+                                    <path d="M0 200 Q 50 190 100 200 T 200 200 T 300 200 T 400 200" stroke="#7dd3fc" strokeWidth="3" fill="none" opacity="0.6"/>
+                                    
+                                    {/* Partie immergée (Base) */}
+                                    <path d="M40 200 C 40 320, 10 430, 200 440 C 390 430, 360 320, 360 200 Z" fill="url(#ice-bottom)" />
+
+                                    {/* Partie émergée (Pointe) */}
+                                    <path d="M110 200 L 150 70 L 190 30 L 240 90 L 290 200 Z" fill="url(#ice-top)" filter="url(#glow)" />
+                                    
+                                    {/* Détails sur la glace émergée */}
+                                    <path d="M150 70 L 180 140 L 190 30" stroke="#e0f2fe" strokeWidth="2" fill="none" />
+                                    <path d="M240 90 L 220 150 L 290 200" stroke="#e0f2fe" strokeWidth="2" fill="none" />
+
+                                    {/* Superposition de profondeur de l'eau */}
+                                    <rect x="0" y="200" width="400" height="250" fill="#0369a1" opacity="0.25" />
+
+                                    {/* Étiquettes lisibles */}
+                                    <g transform="translate(200, 40)">
+                                        <rect x="-85" y="-18" width="170" height="36" rx="18" fill="white" opacity="0.95" filter="drop-shadow(0px 4px 4px rgba(0,0,0,0.1))" />
+                                        <text x="0" y="6" fontFamily="Nunito, sans-serif" fontSize="16" fontWeight="800" fill="#0284c7" textAnchor="middle">Ce qui est écrit</text>
+                                    </g>
+
+                                    <g transform="translate(200, 320)">
+                                        <rect x="-110" y="-22" width="220" height="44" rx="22" fill="white" opacity="0.95" filter="drop-shadow(0px 4px 4px rgba(0,0,0,0.15))" />
+                                        <text x="0" y="6" fontFamily="Nunito, sans-serif" fontSize="18" fontWeight="800" fill="#0f172a" textAnchor="middle">Ce que je comprends</text>
+                                    </g>
+                                </svg>
+                            </div>
+                        </div>
+                    </Card>
+
+                    {/* Zone de Jeu interactif */}
+                    <Card className="flex-1 flex flex-col">
+                        <div className="flex justify-between items-center mb-6">
+                            <h3 className="text-2xl font-bold text-slate-800">
+                                À toi de jouer ! <span className="text-blue-500">({currentGame + 1}/{gamesTab1.length})</span>
+                            </h3>
+                            <span className="bg-slate-100 text-slate-600 px-4 py-2 rounded-lg font-semibold text-lg">
+                                <i className={`fas ${game.icon} mr-2`}></i> Inférence de : {game.type}
+                            </span>
+                        </div>
+
+                        <div className="bg-slate-50 p-6 rounded-2xl border-2 border-slate-200 mb-8">
+                            <p className="text-2xl font-medium leading-relaxed text-slate-700">
+                                {game.text.split(new RegExp(`(${game.clues.join('|')})`, 'gi')).map((part, i) => {
+                                    if (game.clues.some(clue => clue.toLowerCase() === part.toLowerCase())) {
+                                        return <strong key={i} className="text-amber-600 bg-amber-50 px-1 rounded underline decoration-amber-300 decoration-4">{part}</strong>;
+                                    }
+                                    return <span key={i}>{part}</span>;
+                                })}
+                            </p>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-4 flex-1">
+                            {game.options.map((option, index) => {
+                                let btnStyle = "outline";
+                                if (showFeedback) {
+                                    if (index === selectedAnswer) {
+                                        btnStyle = option.correct ? "success" : "bg-red-500 text-white border-b-4 border-red-700";
+                                    } else if (option.correct) {
+                                        btnStyle = "success outline-dashed outline-2 outline-offset-2 outline-emerald-500 opacity-70";
+                                    } else {
+                                        btnStyle = "disabled";
+                                    }
+                                }
+
+                                return (
+                                    <Button 
+                                        key={index}
+                                        variant={btnStyle === "bg-red-500 text-white border-b-4 border-red-700" ? undefined : btnStyle}
+                                        className={`justify-start text-left text-xl py-5 ${btnStyle === "bg-red-500 text-white border-b-4 border-red-700" ? btnStyle : ''} ${showFeedback && index === selectedAnswer && !option.correct ? 'animate-shake' : ''}`}
+                                        onClick={() => handleAnswer(index)}
+                                        disabled={showFeedback}
+                                    >
+                                        <div className="flex items-center w-full">
+                                            <div className={`w-8 h-8 rounded-full border-2 flex items-center justify-center mr-4 flex-shrink-0 ${showFeedback && index === selectedAnswer ? (option.correct ? 'border-white bg-white/20' : 'border-white bg-white/20') : 'border-slate-300'}`}>
+                                                {showFeedback && index === selectedAnswer && (
+                                                    <i className={`fas ${option.correct ? 'fa-check text-white' : 'fa-times text-white'}`}></i>
+                                                )}
+                                            </div>
+                                            <span className="flex-1">{option.text}</span>
+                                        </div>
+                                    </Button>
+                                );
+                            })}
+                        </div>
+
+                        {showFeedback && (
+                            <div className={`mt-8 p-6 rounded-2xl animate-pop flex flex-col md:flex-row justify-between items-center gap-4 ${game.options[selectedAnswer].correct ? 'bg-emerald-100 border-2 border-emerald-300' : 'bg-red-100 border-2 border-red-300'}`}>
+                                <div className="flex items-center gap-4">
+                                    <div className={`text-4xl ${game.options[selectedAnswer].correct ? 'text-emerald-600' : 'text-red-600'}`}>
+                                        <i className={`fas ${game.options[selectedAnswer].correct ? 'fa-face-laugh-beam' : 'fa-face-surprise'}`}></i>
+                                    </div>
+                                    <div>
+                                        <h4 className={`text-2xl font-bold ${game.options[selectedAnswer].correct ? 'text-emerald-800' : 'text-red-800'}`}>
+                                            {game.options[selectedAnswer].correct ? 'Excellent !' : 'Oups ! Réfléchissons.'}
+                                        </h4>
+                                        <p className="text-xl text-slate-700 mt-1">{game.options[selectedAnswer].feedback}</p>
+                                    </div>
+                                </div>
+                                <Button onClick={handleNext} variant={game.options[selectedAnswer].correct ? 'success' : 'primary'}>
+                                    {currentGame < gamesTab1.length - 1 ? 'Suivant' : 'Recommencer'} <i className="fas fa-arrow-right"></i>
+                                </Button>
+                            </div>
+                        )}
+                    </Card>
+                </div>
+            );
+        };
+
+
+        const tableData = [
+            { clue: "Le garçon regarde l’écran", correctAnswer: "0" },
+            { clue: "Son visage est fermé", correctAnswer: "1" },
+            { clue: "Il est seul", correctAnswer: "2" },
+            { clue: "Sa posture est affaissée", correctAnswer: "3" },
+            { clue: "La pièce semble sombre", correctAnswer: "4" }
+        ];
+
+        const meaningOptions = [
+            { id: "0", text: "Il semble concentré sur son jeu" },
+            { id: "1", text: "Il pourrait ressentir une émotion négative" },
+            { id: "2", text: "Il semble isolé" },
+            { id: "3", text: "Il pourrait manquer d’énergie ou être triste" },
+            { id: "4", text: "L’ambiance semble moins joyeuse" }
+        ];
+
+        const Tab2Content = () => {
+            // État pour stocker la sélection de chaque ligne (clé: index de la ligne, valeur: id de la réponse)
+            const [selections, setSelections] = useState({});
+            const [isValidated, setIsValidated] = useState(false);
+
+            const handleSelectChange = (rowIndex, value) => {
+                if (isValidated) return;
+                setSelections(prev => ({
+                    ...prev,
+                    [rowIndex]: value
+                }));
+            };
+
+            const checkAnswers = () => {
+                setIsValidated(true);
+            };
+
+            const resetTable = () => {
+                setSelections({});
+                setIsValidated(false);
+            };
+
+            const allAnswered = Object.keys(selections).length === tableData.length;
+
+            return (
+                <div className="flex flex-col gap-6 animate-pop">
+                    <Card className="bg-slate-800 text-white border-t-8 border-amber-400">
+                        <div className="flex items-center gap-4 mb-4">
+                            <i className="fas fa-users text-4xl text-amber-400"></i>
+                            <h2 className="text-3xl font-bold">Réflexion de groupe au tableau</h2>
+                        </div>
+                        <p className="text-xl text-slate-300 mb-6">Regardez bien l'image projetée par votre enseignant. Répondez ensemble à ces questions :</p>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div className="bg-slate-700 p-4 rounded-xl border border-slate-600">
+                                <span className="text-amber-400 font-bold block mb-1">1. L'observation (Les faits)</span>
+                                <ul className="list-disc ml-6 text-lg space-y-2">
+                                    <li>Que vois-tu exactement ?</li>
+                                    <li>Qu’est-ce qui est un fait observable (qu'on peut prouver) ?</li>
+                                </ul>
+                            </div>
+                            <div className="bg-slate-700 p-4 rounded-xl border border-slate-600">
+                                <span className="text-blue-400 font-bold block mb-1">2. L'interprétation (L'inférence)</span>
+                                <ul className="list-disc ml-6 text-lg space-y-2">
+                                    <li>Qu’est-ce que tu peux déduire ?</li>
+                                    <li>Comment crois-tu que le personnage se sent ?</li>
+                                    <li>Quel indice te permet de penser cela ?</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </Card>
+
+                    <Card className="flex-1">
+                        <h3 className="text-2xl font-bold text-slate-800 mb-6 border-b-2 border-slate-100 pb-4">
+                            Remplissez le tableau des indices
+                        </h3>
+                        
+                        <div className="overflow-x-auto rounded-xl border-2 border-slate-200">
+                            <table className="w-full text-left border-collapse">
+                                <thead>
+                                    <tr className="bg-slate-100">
+                                        <th className="p-4 text-xl font-bold text-slate-700 border-b-2 border-slate-200 w-1/2">🔍 Indices dans l'image (Ce que je vois)</th>
+                                        <th className="p-4 text-xl font-bold text-slate-700 border-b-2 border-slate-200 w-1/2">💡 Ce que cela peut vouloir dire (Ce que je comprends)</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {tableData.map((row, index) => {
+                                        const isSelectedCorrect = selections[index] === row.correctAnswer;
+                                        
+                                        let rowClass = "border-b border-slate-100 hover:bg-slate-50 transition-colors";
+                                        if (isValidated) {
+                                            rowClass = isSelectedCorrect ? "bg-emerald-50 border-b border-emerald-200" : "bg-red-50 border-b border-red-200";
+                                        }
+
+                                        return (
+                                            <tr key={index} className={rowClass}>
+                                                <td className="p-4 text-xl font-medium text-slate-700">
+                                                    {row.clue}
+                                                </td>
+                                                <td className="p-4">
+                                                    <select 
+                                                        className={`w-full p-3 text-lg border-2 rounded-xl focus:ring-4 focus:outline-none transition-all cursor-pointer ${
+                                                            isValidated 
+                                                            ? (isSelectedCorrect ? 'border-emerald-500 text-emerald-800 bg-emerald-100' : 'border-red-500 text-red-800 bg-red-100')
+                                                            : 'border-slate-300 focus:border-blue-500 focus:ring-blue-100 bg-white'
+                                                        }`}
+                                                        value={selections[index] || ""}
+                                                        onChange={(e) => handleSelectChange(index, e.target.value)}
+                                                        disabled={isValidated}
+                                                    >
+                                                        <option value="" disabled>-- Choisis une signification --</option>
+                                                        {/* Mélanger visuellement les options pour l'exercice, mais garder les IDs constants */}
+                                                        {meaningOptions.map((opt) => (
+                                                            <option key={opt.id} value={opt.id}>{opt.text}</option>
+                                                        ))}
+                                                    </select>
+                                                    {isValidated && !isSelectedCorrect && (
+                                                        <p className="mt-2 text-red-600 font-bold animate-pop">
+                                                            <i className="fas fa-arrow-right mr-2"></i> 
+                                                            {meaningOptions.find(o => o.id === row.correctAnswer)?.text}
+                                                        </p>
+                                                    )}
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div className="mt-8 flex justify-center">
+                            {!isValidated ? (
+                                <Button 
+                                    onClick={checkAnswers} 
+                                    disabled={!allAnswered}
+                                    icon="fa-check-double"
+                                    className="w-full md:w-auto"
+                                >
+                                    Vérifier nos réponses
+                                </Button>
+                            ) : (
+                                <Button 
+                                    onClick={resetTable} 
+                                    variant="secondary"
+                                    icon="fa-rotate-right"
+                                >
+                                    Recommencer le tableau
+                                </Button>
+                            )}
+                        </div>
+                    </Card>
+                </div>
+            );
+        };
+
+        
+        const Tab3Content = () => {
+            const practiceExamples = [
+                {
+                    phrase: "Nathan partage son dîner avec un nouvel élève.",
+                    optionsStep1: [
+                        { text: "Nathan", correct: false },
+                        { text: "partage son dîner", correct: true },
+                        { text: "avec un nouvel élève", correct: false }
+                    ],
+                    optionsStep2: [
+                        { text: "Je comprends que Nathan est généreux.", correct: true },
+                        { text: "Je comprends que Nathan n'a pas faim.", correct: false }
+                    ],
+                    clueText: "partage",
+                    conclusion: "Il est généreux",
+                    icon: "fa-hand-holding-heart"
+                },
+                {
+                    phrase: "Léa claque la porte de sa chambre et jette son sac par terre.",
+                    optionsStep1: [
+                        { text: "claque la porte et jette son sac", correct: true },
+                        { text: "Léa", correct: false },
+                        { text: "de sa chambre", correct: false }
+                    ],
+                    optionsStep2: [
+                        { text: "Je comprends que Léa est très fatiguée.", correct: false },
+                        { text: "Je comprends que Léa est très en colère.", correct: true }
+                    ],
+                    clueText: "claque la porte et jette son sac",
+                    conclusion: "Elle est en colère",
+                    icon: "fa-face-angry"
+                },
+                {
+                    phrase: "Maman sort les décorations brillantes et le grand sapin artificiel.",
+                    optionsStep1: [
+                        { text: "Maman sort", correct: false },
+                        { text: "les décorations et le grand sapin", correct: true },
+                        { text: "artificiel", correct: false }
+                    ],
+                    optionsStep2: [
+                        { text: "Je comprends que c'est bientôt Noël.", correct: true },
+                        { text: "Je comprends que Maman fait du ménage.", correct: false }
+                    ],
+                    clueText: "décorations et sapin",
+                    conclusion: "C'est bientôt Noël",
+                    icon: "fa-tree"
+                },
+                {
+                    phrase: "Le ciel devient tout noir et on entend un grondement sourd au loin.",
+                    optionsStep1: [
+                        { text: "au loin", correct: false },
+                        { text: "Le ciel devient noir et grondement", correct: true },
+                        { text: "on entend", correct: false }
+                    ],
+                    optionsStep2: [
+                        { text: "Je comprends que la nuit tombe rapidement.", correct: false },
+                        { text: "Je comprends qu'un orage approche.", correct: true }
+                    ],
+                    clueText: "ciel noir et grondement",
+                    conclusion: "Un orage approche",
+                    icon: "fa-cloud-bolt"
+                },
+                {
+                    phrase: "Samuel se met à trembler en s'approchant du gros chien qui jappe fort.",
+                    optionsStep1: [
+                        { text: "Samuel se met à trembler", correct: true },
+                        { text: "en s'approchant", correct: false },
+                        { text: "du gros chien", correct: false }
+                    ],
+                    optionsStep2: [
+                        { text: "Je comprends que Samuel a très froid.", correct: false },
+                        { text: "Je comprends que Samuel a peur.", correct: true }
+                    ],
+                    clueText: "se met à trembler",
+                    conclusion: "Il a peur",
+                    icon: "fa-face-fearful"
+                },
+                {
+                    phrase: "Le public se lève d'un coup, tape dans ses mains et crie « Bravo ! ».",
+                    optionsStep1: [
+                        { text: "Le public se lève", correct: false },
+                        { text: "tape dans ses mains et crie Bravo", correct: true },
+                        { text: "dans ses mains", correct: false }
+                    ],
+                    optionsStep2: [
+                        { text: "Je comprends que le spectacle est très apprécié.", correct: true },
+                        { text: "Je comprends que les gens veulent sortir vite.", correct: false }
+                    ],
+                    clueText: "tape dans ses mains et crie Bravo",
+                    conclusion: "Le spectacle est très apprécié",
+                    icon: "fa-hands-clapping"
+                },
+                {
+                    phrase: "Emma cache vite un petit paquet coloré derrière son dos quand son frère entre.",
+                    optionsStep1: [
+                        { text: "quand son frère entre", correct: false },
+                        { text: "cache un petit paquet coloré", correct: true },
+                        { text: "Emma", correct: false }
+                    ],
+                    optionsStep2: [
+                        { text: "Je comprends qu'elle prépare une surprise.", correct: true },
+                        { text: "Je comprends qu'elle a volé le paquet.", correct: false }
+                    ],
+                    clueText: "cache un petit paquet",
+                    conclusion: "Elle prépare une surprise",
+                    icon: "fa-gift"
+                },
+                {
+                    phrase: "Les feuilles des arbres sont rouges et jaunes, et recouvrent tout le gazon.",
+                    optionsStep1: [
+                        { text: "feuilles rouges et jaunes qui recouvrent", correct: true },
+                        { text: "Les feuilles des arbres", correct: false },
+                        { text: "sont", correct: false }
+                    ],
+                    optionsStep2: [
+                        { text: "Je comprends que les arbres sont malades.", correct: false },
+                        { text: "Je comprends que c'est la saison de l'automne.", correct: true }
+                    ],
+                    clueText: "feuilles rouges et jaunes",
+                    conclusion: "C'est l'automne",
+                    icon: "fa-leaf"
+                }
+            ];
+
+            const [step, setStep] = useState(0); 
+            const [currentExIndex, setCurrentExIndex] = useState(0);
+            const [feedbackError, setFeedbackError] = useState("");
+            
+            const currentEx = practiceExamples[currentExIndex];
+
+            const handleAnswerStep1 = (isCorrect) => {
+                if (isCorrect) {
+                    setFeedbackError("");
+                    setStep(2);
+                } else {
+                    setFeedbackError("Oups ! Ce n'est pas le meilleur indice. Cherche l'action, l'objet ou l'élément important !");
+                }
+            };
+
+            const handleAnswerStep2 = (isCorrect) => {
+                if (isCorrect) {
+                    setFeedbackError("");
+                    setStep(3);
+                } else {
+                    setFeedbackError("Essaie encore ! Réfléchis bien à ce que l'indice signifie vraiment dans cette situation.");
+                }
+            };
+
+            const reset = () => {
+                setStep(0);
+                setFeedbackError("");
+                setCurrentExIndex(prev => (prev + 1) % practiceExamples.length);
+            };
+
+            return (
+                <div className="flex flex-col gap-6 animate-pop min-h-full">
+                    {/* La Formule Magique */}
+                    <Card className="bg-blue-600 text-white shadow-xl text-center">
+                        <h2 className="text-3xl font-extrabold mb-8 text-blue-100">La recette secrète du détective</h2>
+                        <div className="flex flex-col md:flex-row items-center justify-center gap-4 md:gap-8">
+                            <div className="bg-white/20 p-6 rounded-2xl flex-1 w-full border-2 border-white/30 backdrop-blur-sm shadow-md">
+                                <i className="fas fa-search text-5xl text-amber-300 mb-4 block"></i>
+                                <span className="text-2xl font-bold">1. Les Indices</span>
+                                <p className="text-blue-900 font-extrabold mt-2 text-lg">Ce que je vois dans le texte.</p>
+                            </div>
+                            
+                            <div className="text-5xl font-black text-amber-300">+</div>
+                            
+                            <div className="bg-white/20 p-6 rounded-2xl flex-1 w-full border-2 border-white/30 backdrop-blur-sm shadow-md">
+                                <i className="fas fa-brain text-5xl text-emerald-300 mb-4 block"></i>
+                                <span className="text-2xl font-bold">2. Ma Réflexion</span>
+                                <p className="text-blue-900 font-extrabold mt-2 text-lg">Ce que je connais déjà.</p>
+                            </div>
+                            
+                            <div className="text-5xl font-black text-amber-300">=</div>
+                            
+                            <div className="bg-white/10 p-6 rounded-2xl flex-1 w-full border-4 border-amber-400 transform scale-105 shadow-lg bg-gradient-to-b from-blue-500 to-blue-700">
+                                <i className="fas fa-lightbulb text-5xl text-yellow-300 mb-4 block animate-pulse"></i>
+                                <span className="text-3xl font-extrabold text-amber-400">L'Inférence</span>
+                                <p className="text-white font-bold mt-2 text-lg">Je comprends l'idée cachée !</p>
+                            </div>
+                        </div>
+                    </Card>
+
+                    {/* Exercice Interactif Étape par étape */}
+                    <Card className="flex-1 border-t-8 border-emerald-500 flex flex-col relative overflow-hidden">
+                        <div className="absolute top-4 right-4 bg-emerald-100 text-emerald-800 px-4 py-2 rounded-xl font-bold text-lg">
+                            Exemple {currentExIndex + 1} / {practiceExamples.length}
+                        </div>
+                        
+                        <h3 className="text-2xl font-bold text-slate-800 mb-6">Pratiquons la méthode !</h3>
+                        
+                        <div className="bg-slate-100 p-8 rounded-2xl text-2xl md:text-3xl font-medium text-center mb-8 shadow-inner border border-slate-200 text-slate-800 leading-relaxed">
+                            "{currentEx.phrase}"
+                        </div>
+
+                        {/* Zone des messages d'erreur sans utiliser d'alert() */}
+                        {feedbackError && (
+                            <div className="mb-6 bg-red-100 border-l-8 border-red-500 p-4 rounded-xl text-red-800 text-xl font-bold animate-shake flex items-center">
+                                <i className="fas fa-exclamation-triangle mr-4 text-3xl"></i>
+                                {feedbackError}
+                            </div>
+                        )}
+
+                        <div className="flex-1 flex flex-col items-center justify-center min-h-[300px]">
+                            {step === 0 && (
+                                <div className="text-center animate-pop">
+                                    <p className="text-2xl mb-6 text-slate-700 font-semibold">Lisons la phrase attentivement.</p>
+                                    <Button onClick={() => setStep(1)} icon="fa-play" className="px-10 py-5 text-2xl">Trouver l'indice</Button>
+                                </div>
+                            )}
+
+                            {step === 1 && (
+                                <div className="text-center animate-pop w-full max-w-3xl">
+                                    <p className="text-2xl mb-8 font-bold text-slate-700 bg-amber-100 p-4 rounded-xl">
+                                        Étape 1 : Trouve le meilleur indice caché dans cette phrase.
+                                    </p>
+                                    <div className="grid grid-cols-1 gap-4">
+                                        {currentEx.optionsStep1.map((opt, i) => (
+                                            <Button 
+                                                key={i} 
+                                                variant="outline" 
+                                                className="text-xl md:text-2xl py-6 hover:bg-amber-50 hover:border-amber-400 transition-colors" 
+                                                onClick={() => handleAnswerStep1(opt.correct)}
+                                            >
+                                                {opt.text}
+                                            </Button>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
+                            {step === 2 && (
+                                <div className="text-center animate-pop w-full max-w-4xl">
+                                    <div className="mb-8 flex justify-center">
+                                        <ClueBadge icon="fa-search">{currentEx.clueText}</ClueBadge>
+                                    </div>
+                                    <p className="text-2xl mb-8 font-bold text-slate-700 bg-emerald-100 p-4 rounded-xl">
+                                        Étape 2 : Réfléchis. Que signifie cet indice selon toi ?
+                                    </p>
+                                    <div className="grid grid-cols-1 gap-4">
+                                        {currentEx.optionsStep2.map((opt, i) => (
+                                            <Button 
+                                                key={i} 
+                                                variant="outline" 
+                                                className="text-xl md:text-2xl py-6 hover:bg-emerald-50 hover:border-emerald-400 transition-colors" 
+                                                onClick={() => handleAnswerStep2(opt.correct)}
+                                            >
+                                                <i className="fas fa-lightbulb text-emerald-500 mr-4"></i> {opt.text}
+                                            </Button>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
+                            {step === 3 && (
+                                <div className="text-center animate-pop bg-emerald-50 p-8 md:p-12 rounded-3xl border-4 border-emerald-200 w-full shadow-lg">
+                                    <i className="fas fa-star text-7xl text-amber-400 mb-6 block animate-pop"></i>
+                                    <h3 className="text-4xl font-extrabold text-emerald-800 mb-6">Mission accomplie !</h3>
+                                    <p className="text-2xl md:text-3xl text-emerald-700 mb-8 leading-relaxed">
+                                        Tu as utilisé l'indice (<strong className="bg-amber-200 px-3 py-1 rounded text-amber-900">{currentEx.clueText}</strong>) pour faire une déduction brillante : 
+                                        <br/>
+                                        <span className="block mt-4 text-emerald-900 underline decoration-4 underline-offset-4 font-black">
+                                            <i className={`fas ${currentEx.icon} mr-3 text-emerald-600`}></i> 
+                                            {currentEx.conclusion}
+                                        </span>
+                                    </p>
+                                    <Button onClick={reset} variant="primary" icon="fa-arrow-right" className="px-10 py-5 text-2xl mx-auto">
+                                        {currentExIndex < practiceExamples.length - 1 ? 'Exemple Suivant' : 'Recommencer les exemples'}
+                                    </Button>
+                                </div>
+                            )}
+                        </div>
+                    </Card>
+                </div>
+            );
+        };
+
+        const Tab4Content = () => {
+            const [selectedPensée, setSelectedPensée] = useState("");
+            const [selectedIndice, setSelectedIndice] = useState("");
+            const [selectedCompréhension, setSelectedCompréhension] = useState("");
+            const [isCompleted, setIsCompleted] = useState(false);
+
+            const checkCompletion = () => {
+                if (selectedPensée && selectedIndice && selectedCompréhension) {
+                    setIsCompleted(true);
+                }
+            };
+
+            // Options pour la phrase finale (basées sur la fin de The Present)
+            const optionsPensee = [
+                { id: "p1", text: "... que le chien aide le garçon à se sentir mieux." },
+                { id: "p2", text: "... que le garçon veut rester seul dans le noir." }
+            ];
+            const optionsIndice = [
+                { id: "i1", text: "... le garçon éteint son jeu, met ses béquilles et sort jouer." },
+                { id: "i2", text: "... le garçon repousse le chien avec son pied." }
+            ];
+            const optionsComprehension = [
+                { id: "c1", text: "... ils partagent la même différence physique et peuvent s'amuser ensemble." },
+                { id: "c2", text: "... le chiot est trop fatiguant pour lui." }
+            ];
+
+            const reset = () => {
+                setSelectedPensée("");
+                setSelectedIndice("");
+                setSelectedCompréhension("");
+                setIsCompleted(false);
+            };
+
+            return (
+                <div className="flex flex-col gap-6 animate-pop h-full">
+                    <Card className="bg-slate-800 text-white">
+                        <div className="flex items-start md:items-center gap-6 flex-col md:flex-row">
+                            <div className="bg-slate-700 p-4 rounded-2xl shrink-0">
+                                <i className="fas fa-film text-5xl text-blue-400"></i>
+                            </div>
+                            <div>
+                                <h2 className="text-3xl font-bold text-amber-400 mb-2">Court-métrage : "The Present"</h2>
+                                <p className="text-lg text-slate-300 leading-relaxed">
+                                    À la fin du film, on découvre que le garçon a une jambe amputée (une prothèse), tout comme le chiot à qui il manque une patte. <br/>
+                                    <strong>Mets tes lunettes d'inférence</strong> pour expliquer le message caché du réalisateur.
+                                </p>
+                            </div>
+                        </div>
+                    </Card>
+
+                    <Card className="flex-1 flex flex-col bg-gradient-to-b from-sky-50 to-white relative overflow-hidden">
+                        {/* Décoration Lunettes en arrière-plan */}
+                        <i className="fas fa-glasses absolute -top-10 -right-10 text-[200px] text-sky-100 opacity-50 rotate-12 pointer-events-none"></i>
+
+                        <h3 className="text-3xl font-bold text-blue-900 mb-8 text-center relative z-10">
+                            Fiche élève : Mes lunettes d'inférence
+                        </h3>
+
+                        <div className="flex-1 flex flex-col gap-6 relative z-10 max-w-4xl mx-auto w-full">
+                            
+                            {/* Bloc 1: Je pense que */}
+                            <div className="bg-white p-6 rounded-2xl shadow-md border-l-8 border-blue-500">
+                                <label className="block text-2xl font-bold text-blue-900 mb-4 flex items-center gap-3">
+                                    <span className="bg-blue-100 text-blue-600 p-2 rounded-full w-10 h-10 flex items-center justify-center"><i className="fas fa-brain"></i></span>
+                                    Je pense...
+                                </label>
+                                <select 
+                                    className="w-full p-4 text-xl border-2 border-slate-200 rounded-xl bg-slate-50 focus:border-blue-500 focus:bg-white transition-colors"
+                                    value={selectedPensée}
+                                    onChange={(e) => { setSelectedPensée(e.target.value); setIsCompleted(false); }}
+                                >
+                                    <option value="" disabled>-- Choisis ton idée --</option>
+                                    {optionsPensee.map(opt => <option key={opt.id} value={opt.id}>{opt.text}</option>)}
+                                </select>
+                            </div>
+
+                            {/* Bloc 2: Parce que je remarque (Indice) */}
+                            <div className="bg-white p-6 rounded-2xl shadow-md border-l-8 border-amber-500">
+                                <label className="block text-2xl font-bold text-amber-900 mb-4 flex items-center gap-3">
+                                    <span className="bg-amber-100 text-amber-600 p-2 rounded-full w-10 h-10 flex items-center justify-center"><i className="fas fa-search"></i></span>
+                                    Parce que je remarque cet indice...
+                                </label>
+                                <select 
+                                    className="w-full p-4 text-xl border-2 border-slate-200 rounded-xl bg-slate-50 focus:border-amber-500 focus:bg-white transition-colors"
+                                    value={selectedIndice}
+                                    onChange={(e) => { setSelectedIndice(e.target.value); setIsCompleted(false); }}
+                                >
+                                    <option value="" disabled>-- Trouve l'indice dans l'histoire --</option>
+                                    {optionsIndice.map(opt => <option key={opt.id} value={opt.id}>{opt.text}</option>)}
+                                </select>
+                            </div>
+
+                            {/* Bloc 3: Cela me permet de comprendre */}
+                            <div className="bg-white p-6 rounded-2xl shadow-md border-l-8 border-emerald-500">
+                                <label className="block text-2xl font-bold text-emerald-900 mb-4 flex items-center gap-3">
+                                    <span className="bg-emerald-100 text-emerald-600 p-2 rounded-full w-10 h-10 flex items-center justify-center"><i className="fas fa-lightbulb"></i></span>
+                                    Cela me permet de comprendre que...
+                                </label>
+                                <select 
+                                    className="w-full p-4 text-xl border-2 border-slate-200 rounded-xl bg-slate-50 focus:border-emerald-500 focus:bg-white transition-colors"
+                                    value={selectedCompréhension}
+                                    onChange={(e) => { setSelectedCompréhension(e.target.value); setIsCompleted(false); }}
+                                >
+                                    <option value="" disabled>-- Fais ton inférence finale --</option>
+                                    {optionsComprehension.map(opt => <option key={opt.id} value={opt.id}>{opt.text}</option>)}
+                                </select>
+                            </div>
+
+                        </div>
+
+                        <div className="mt-8 text-center">
+                            {!isCompleted ? (
+                                <Button 
+                                    onClick={checkCompletion} 
+                                    disabled={!selectedPensée || !selectedIndice || !selectedCompréhension}
+                                    className="px-10 py-5 text-2xl"
+                                    icon="fa-magic"
+                                >
+                                    Lire ma conclusion
+                                </Button>
+                            ) : (
+                                <div className="animate-pop bg-blue-900 text-white p-8 rounded-3xl shadow-xl mt-4">
+                                    <h4 className="text-3xl font-bold text-amber-400 mb-6">Excellent travail de détective !</h4>
+                                    <p className="text-2xl leading-relaxed italic border-l-4 border-amber-400 pl-6 text-left">
+                                        « Je pense <strong>{optionsPensee.find(o=>o.id === selectedPensée)?.text.replace('...', '')}</strong> <br/>
+                                        parce que je remarque que <strong>{optionsIndice.find(o=>o.id === selectedIndice)?.text.replace('...', '')}</strong>. <br/>
+                                        Cela me permet de comprendre qu'<strong>{optionsComprehension.find(o=>o.id === selectedCompréhension)?.text.replace('...', '')}</strong> »
+                                    </p>
+                                    <Button onClick={reset} variant="secondary" className="mt-8 mx-auto">Recommencer</Button>
+                                </div>
+                            )}
+                        </div>
+
+                    </Card>
+                </div>
+            );
+        };
+
+
+        
+        const App = () => {
+            const [activeTab, setActiveTab] = useState(0);
+
+            const tabs = [
+                { id: 0, title: "Qu'est-ce qu'inférer ?", icon: "fa-question-circle" },
+                { id: 1, title: "Une image vaut mille mots", icon: "fa-image" },
+                { id: 2, title: "La formule magique", icon: "fa-flask" },
+                { id: 3, title: "Les lunettes (The Present)", icon: "fa-glasses" }
+            ];
+
+            return (
+                <div className="max-w-7xl mx-auto w-full p-4 md:p-6 h-full flex flex-col">
+                    {/* Header / Titre */}
+                    <header className="bg-white rounded-3xl p-6 shadow-sm mb-6 flex flex-col md:flex-row items-center justify-between border-b-4 border-blue-500">
+                        <div className="flex items-center gap-4">
+                            <div className="bg-blue-100 p-4 rounded-full">
+                                <i className="fas fa-user-secret text-4xl text-blue-600"></i>
+                            </div>
+                            <div>
+                                <h1 className="text-3xl md:text-4xl font-extrabold text-slate-800 tracking-tight">Détectives d'indices</h1>
+                                <p className="text-xl text-blue-600 font-semibold mt-1">Apprendre à lire entre les lignes (Inférer)</p>
+                            </div>
+                        </div>
+                        <div className="mt-4 md:mt-0 bg-amber-100 text-amber-800 px-4 py-2 rounded-xl font-bold border-2 border-amber-200">
+                            4e année
+                        </div>
+                    </header>
+
+                    {/* Navigation Onglets (Stylisée pour TNI) */}
+                    <nav className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+                        {tabs.map((tab) => (
+                            <button
+                                key={tab.id}
+                                onClick={() => setActiveTab(tab.id)}
+                                className={`
+                                    relative p-4 rounded-2xl font-bold text-lg md:text-xl transition-all duration-300 flex flex-col items-center justify-center gap-2 overflow-hidden
+                                    ${activeTab === tab.id 
+                                        ? 'bg-blue-600 text-white shadow-lg transform scale-[1.02]' 
+                                        : 'bg-white text-slate-600 hover:bg-blue-50 hover:text-blue-600 border-2 border-slate-200'
+                                    }
+                                `}
+                            >
+                                <i className={`fas ${tab.icon} text-3xl mb-1 ${activeTab === tab.id ? 'text-amber-300' : 'text-slate-400'}`}></i>
+                                <span className="text-center leading-tight">{tab.title}</span>
+                                
+                                {activeTab === tab.id && (
+                                    <div className="absolute bottom-0 left-0 w-full h-1.5 bg-amber-400"></div>
+                                )}
+                            </button>
+                        ))}
+                    </nav>
+
+                    {/* Zone de contenu principale (Flexible pour prendre l'espace restant) */}
+                    <main className="flex-1 relative">
+                        {/* Utilisation d'un wrapper avec min-height pour éviter les sauts de mise en page */}
+                        <div className="h-full min-h-[60vh]">
+                            {activeTab === 0 && <Tab1Content />}
+                            {activeTab === 1 && <Tab2Content />}
+                            {activeTab === 2 && <Tab3Content />}
+                            {activeTab === 3 && <Tab4Content />}
+                        </div>
+                    </main>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
